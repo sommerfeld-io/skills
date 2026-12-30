@@ -84,18 +84,30 @@ gha::require_number "--max-lines" "${max_lines}"
 log_file="$(mktemp)"
 trap 'rm -f "${log_file}"' EXIT
 
-if ! gha::api "repos/{owner}/{repo}/actions/jobs/${job_id}/logs" >"${log_file}"; then
+# Job logs contain color codes. gh refuses to output these unless told otherwise; clean_log
+# removes them before anything is printed.
+if ! gha::api --allow-escape-sequences "repos/{owner}/{repo}/actions/jobs/${job_id}/logs" >"${log_file}"; then
   gha::die "Could not download the log of job ${job_id}. The job may still be running, its logs may have expired, or the id is not a job id (use jobs.sh to look up job ids)."
 fi
 
-# Strip the UTF-8 BOM and, unless requested, the per-line timestamps
+# Remove terminal escape sequences (colors, cursor movement, window titles) and all other
+# control characters except tab and newline, so a log cannot manipulate the terminal.
+strip_control_chars() {
+  LC_ALL=C sed -E \
+    -e 's/\x1B\][^\x07\x1B]*(\x07|\x1B\\)//g' \
+    -e 's/\x1B\[[0-?]*[ -\/]*[@-~]//g' \
+    -e 's/\xC2[\x80-\x9F]//g' |
+    LC_ALL=C tr -d '\000-\010\013-\037\177'
+}
+
+# Strip the UTF-8 BOM, control characters and, unless requested, the per-line timestamps
 # ("2026-01-01T10:00:00.1234567Z ") to save space.
 clean_log() {
   if [[ "${timestamps}" == true ]]; then
     sed '1s/^\xEF\xBB\xBF//' "${log_file}"
   else
     sed -E '1s/^\xEF\xBB\xBF//; s/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//' "${log_file}"
-  fi
+  fi | strip_control_chars
 }
 
 total_lines="$(wc -l <"${log_file}")"
