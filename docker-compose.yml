@@ -1,0 +1,52 @@
+---
+x-volumes: &volumes
+  - /etc/timezone:/etc/timezone:ro
+  - /etc/localtime:/etc/localtime:ro
+  - project-root-volume:/workspaces/skills
+x-workdir: &default-workdir /workspaces/skills
+x-tty: &tty true
+
+volumes:
+
+  project-root-volume:
+    driver: local
+    driver_opts:
+      type: none
+      device: .
+      o: bind
+
+services:
+  lint-yaml:
+    image: cytopia/yamllint:latest
+    volumes: *volumes
+    working_dir: *default-workdir
+    command: .
+    tty: *tty
+
+  lint-filenames:
+    image: lslintorg/ls-lint:1.11.2
+    volumes: *volumes
+    working_dir: *default-workdir
+    tty: *tty
+
+  # Lints every Markdown file of this repo (rules: .markdownlint.yml).
+  lint-markdown:
+    image: davidanson/markdownlint-cli2:v0.23.3
+    volumes: *volumes
+    working_dir: *default-workdir
+    entrypoint: markdownlint-cli2
+    command:
+      - "**/*.md"
+      - "#**/node_modules"
+      - "#target"
+    tty: *tty
+
+  # Checks every shell script. -x follows sourced files, relative to the script (SCRIPTDIR).
+  lint-shell:
+    image: koalaman/shellcheck-alpine:v0.11.0
+    volumes: *volumes
+    working_dir: *default-workdir
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - find . -name '*.sh' -not -path '*/node_modules/*' -exec shellcheck -x -P SCRIPTDIR {} +
+    tty: *tty
